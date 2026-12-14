@@ -1,7 +1,10 @@
 [package]
 name = "core"
 version = "0.5.0"
-edition = "2024"
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 serde.workspace = true

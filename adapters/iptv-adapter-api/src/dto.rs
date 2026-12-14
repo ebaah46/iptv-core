@@ -1,11 +1,13 @@
+#![allow(dead_code)]
+
 use serde::Deserialize;
 
 /**
-* Raw structs that loaded JSON data is deserialized into.
-* This is an intermediary state that represents the data loaded from
-* the IPTV provider API. It is later transformed into the models
-* supported by this library.
-*/
+ * Raw structs that loaded JSON data is deserialized into.
+ * This is an intermediary state that represents the data loaded from
+ * the IPTV provider API. It is later transformed into the models
+ * supported by this library.
+ */
 
 #[derive(Debug, Deserialize)]
 pub struct ChannelDTO {
@@ -70,10 +72,21 @@ pub struct CategoryDTO {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct ProgramDTO {
-    pub id: String,
-    pub name: String,
-    pub description: String,
+pub struct GuideSourceDTO {
+    pub host: Option<String>,
+    pub url: String,
+    pub format: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GuideDTO {
+    pub channel: Option<String>,
+    pub feed: Option<String>,
+    pub site: String,
+    pub site_id: String,
+    pub site_name: String,
+    pub lang: Option<String>,
+    pub sources: Vec<GuideSourceDTO>,
 }
 
 #[derive(Debug, Deserialize)]

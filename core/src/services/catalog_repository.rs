@@ -10,11 +10,11 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 /**
-* This is a repository that deals with access to the data available in the
-* library. Thus, it serves as the boundary between the core logic and the
-* raw data access.
-* Services that handle the core logic can depend on this trait for access to data.
-*/
+ * This is a repository that deals with access to the data available in the
+ * library. Thus, it serves as the boundary between the core logic and the
+ * raw data access.
+ * Services that handle the core logic can depend on this trait for access to data.
+ */
 pub trait CatalogRepository: Debug + Send + Sync {
     /// Fetch all channels in this repository.
     fn get_channels(&self) -> Channels;
@@ -59,8 +59,8 @@ pub trait CatalogRepository: Debug + Send + Sync {
 }
 
 /**
-* Where the catalog data was loaded from.
-*/
+ * Where the catalog data was loaded from.
+ */
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CatalogSource {
     Cache,
@@ -68,8 +68,8 @@ pub enum CatalogSource {
 }
 
 /**
-* The outcome of a catalog load operation.
-*/
+ * The outcome of a catalog load operation.
+ */
 #[derive(Debug, Clone, Copy)]
 pub struct LoadOutcome {
     pub source: CatalogSource,
@@ -90,9 +90,9 @@ impl LoadOutcome {
 }
 
 /**
-* This repository is a concrete implementation of the repository trait that provides
-* iptv data layer access to the services in this library.
-*/
+ * This repository is a concrete implementation of the repository trait that provides
+ * iptv data layer access to the services in this library.
+ */
 #[derive(Debug)]
 pub struct IptvCatalogRepository {
     cache: Arc<dyn CacheStore>,
@@ -216,25 +216,46 @@ impl IptvCatalogRepository {
     /// publishing.
     fn persist(&self, snapshot: &CatalogSnapshot) {
         if let Err(e) = self.cache.save_channels(&snapshot.channels) {
-            warn!("IptvCatalogRepository - persist - failed to cache channels: {}", e);
+            warn!(
+                "IptvCatalogRepository - persist - failed to cache channels: {}",
+                e
+            );
         }
         if let Err(e) = self.cache.save_feeds(&snapshot.feeds) {
-            warn!("IptvCatalogRepository - persist - failed to cache feeds: {}", e);
+            warn!(
+                "IptvCatalogRepository - persist - failed to cache feeds: {}",
+                e
+            );
         }
         if let Err(e) = self.cache.save_streams(&snapshot.streams) {
-            warn!("IptvCatalogRepository - persist -  failed to cache streams: {}", e);
+            warn!(
+                "IptvCatalogRepository - persist -  failed to cache streams: {}",
+                e
+            );
         }
         if let Err(e) = self.cache.save_categories(&snapshot.categories) {
-            warn!("IptvCatalogRepository - persist -  failed to cache categories: {}", e);
+            warn!(
+                "IptvCatalogRepository - persist -  failed to cache categories: {}",
+                e
+            );
         }
         if let Err(e) = self.cache.save_countries(&snapshot.countries) {
-            warn!("IptvCatalogRepository - persist - failed to cache countries: {}", e);
+            warn!(
+                "IptvCatalogRepository - persist - failed to cache countries: {}",
+                e
+            );
         }
         if let Err(e) = self.cache.save_languages(&snapshot.languages) {
-            warn!("IptvCatalogRepository - persist -  failed to cache languages: {}", e);
+            warn!(
+                "IptvCatalogRepository - persist -  failed to cache languages: {}",
+                e
+            );
         }
         if let Err(e) = self.cache.save_logos(&snapshot.logos) {
-            warn!("IptvCatalogRepository - persist -  failed to cache logos: {}", e);
+            warn!(
+                "IptvCatalogRepository - persist -  failed to cache logos: {}",
+                e
+            );
         }
     }
 
@@ -323,7 +344,7 @@ impl CatalogRepository for IptvCatalogRepository {
 mod tests {
     use super::*;
     use crate::domain::{
-        CatalogSnapshot, Category, Country, Feed, Language, Logo, Logos, Programs, Stream,
+        CatalogSnapshot, Category, Country, Feed, Guides, Language, Logo, Logos, Programs, Stream,
     };
     use anyhow::Result as Res;
     use anyhow::anyhow;
@@ -389,7 +410,11 @@ mod tests {
             Ok(self.languages.read().clone())
         }
 
-        fn fetch_guides(&self) -> Res<Programs> {
+        fn fetch_guides(&self) -> Res<Guides> {
+            Ok(vec![])
+        }
+
+        fn fetch_programs(&self, _source_url: &str) -> Res<Programs> {
             Ok(vec![])
         }
 

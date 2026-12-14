@@ -1,13 +1,16 @@
-use crate::dto::{CategoryDTO, ChannelDTO, CountryDTO, FeedDTO, LanguageDTO, LogoDTO, StreamDTO};
+use crate::dto::{
+    CategoryDTO, ChannelDTO, CountryDTO, FeedDTO, GuideDTO, GuideSourceDTO, LanguageDTO, LogoDTO,
+    StreamDTO,
+};
 use chrono::NaiveDate;
-use core::domain::{Category, Channel, Country, Feed, Language, Logo, Stream};
+use core::domain::{Category, Channel, Country, Feed, Guide, GuideSource, Language, Logo, Stream};
 use std::str::FromStr;
 use std::sync::Arc;
 
 /**
-* This mapper converts the DTOs from the various APIs into the domain
-* models that are supported by this library.
-*/
+ * This mapper converts the DTOs from the various APIs into the domain
+ * models that are supported by this library.
+ */
 
 pub fn map_channel_dto(dto: ChannelDTO) -> Option<Arc<Channel>> {
     Some(Arc::new(Channel {
@@ -47,7 +50,7 @@ pub fn map_feed_dto(dto: FeedDTO) -> Option<Arc<Feed>> {
         name: Some(dto.name.to_ascii_lowercase()).filter(|id| !id.is_empty())?,
         broadcast_codes: dto.broadcast_area,
         language_codes: dto.languages,
-        is_main: false,
+        is_main: dto.is_main,
     }))
 }
 
@@ -85,4 +88,29 @@ pub fn map_logo_dto(dto: LogoDTO) -> Option<Arc<Logo>> {
         width: dto.width,
         height: dto.height,
     }))
+}
+
+pub fn map_guide_dto(dto: GuideDTO) -> Option<Arc<Guide>> {
+    let channel = dto.channel.filter(|c| !c.is_empty());
+    let feed = dto.feed.filter(|f| !f.is_empty());
+
+    let sources: Vec<GuideSource> = dto.sources.into_iter().map(map_guide_source_dto).collect();
+
+    Some(Arc::new(Guide {
+        channel,
+        feed,
+        site: dto.site,
+        site_id: dto.site_id,
+        site_name: dto.site_name,
+        lang: dto.lang.unwrap_or_default(),
+        sources,
+    }))
+}
+
+fn map_guide_source_dto(dto: GuideSourceDTO) -> GuideSource {
+    GuideSource {
+        host: dto.host.unwrap_or_default(),
+        url: dto.url,
+        format: dto.format.unwrap_or_default(),
+    }
 }

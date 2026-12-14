@@ -1,17 +1,20 @@
 use crate::HttpClient;
-use crate::dto::{CategoryDTO, ChannelDTO, CountryDTO, FeedDTO, LanguageDTO, LogoDTO, StreamDTO};
+use crate::dto::{
+    CategoryDTO, ChannelDTO, CountryDTO, FeedDTO, GuideDTO, LanguageDTO, LogoDTO, StreamDTO,
+};
 use anyhow::Result as Res;
 use core::domain::{
-    Categories, channel::Channels, country::Countries, feed::Feeds, language::Languages,
-    program::Programs, stream::Streams,
+    Categories, channel::Channels, country::Countries, feed::Feeds, guide::Guides,
+    language::Languages, program::Programs, stream::Streams,
 };
 use core::ports::ChannelDataSource;
+use std::io::BufReader;
 use std::sync::Arc;
 
 /**
-* This struct defines the rest client for IPTV HTTP API.
-* It provides the concrete implementation for ChannelDataSource.
-*/
+ * This struct defines the rest client for IPTV HTTP API.
+ * It provides the concrete implementation for ChannelDataSource.
+ */
 #[derive(Debug)]
 pub struct IptvRestClient {
     client: Arc<HttpClient>,
@@ -79,8 +82,19 @@ impl ChannelDataSource for IptvRestClient {
         Ok(categories)
     }
 
-    fn fetch_guides(&self) -> Res<Programs> {
-        todo!()
+    fn fetch_guides(&self) -> Res<Guides> {
+        let path = "/guides.json";
+        let query: Option<&()> = None;
+        let guides = self.client.get_stream(path, query, |dto: GuideDTO| {
+            crate::mapper::map_guide_dto(dto)
+        })?;
+        Ok(guides)
+    }
+
+    fn fetch_programs(&self, source_url: &str) -> Res<Programs> {
+        let response = self.client.get_absolute(source_url)?;
+        let reader = BufReader::new(response);
+        crate::xmltv::parse_xmltv(reader)
     }
 
     fn fetch_logos(&self) -> Res<core::domain::logo::Logos> {
@@ -96,8 +110,10 @@ impl ChannelDataSource for IptvRestClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::NaiveDate;
-    use core::domain::{Channel, Country, Feed, Language, Logo, Stream};
+    use chrono::{DateTime, NaiveDate, Utc};
+    use core::domain::{
+        Channel, Country, Feed, Guide, GuideSource, Language, Logo, Program, Stream,
+    };
     use httpmock::MockServer;
     use httpmock::prelude::{GET, Method};
     use serde_json::{Value, json};
@@ -324,6 +340,78 @@ mod tests {
                 width: 334,
                 height: 210,
             })]
+        );
+    }
+
+    #[test]
+    fn test_fetch_guides_success() {
+        let server = TestServer::start();
+        server.register_resource(
+            "/guides.json",
+            GET,
+            json!([{
+                "channel": "24HourFreeMovies.us",
+                "feed": "SD",
+                "site": "example.com",
+                "site_id": "24hfree",
+                "site_name": "24 Hour Free Movies",
+                "lang": "en",
+                "sources": [
+                    {
+                        "host": "example.com/us/",
+                        "url": "https://example.com/us/guide.xml",
+                        "format": "XML"
+                    }
+                ]
+            }]),
+        );
+
+        let client = IptvRestClient::new(server.base_url());
+        let guides = client.fetch_guides().unwrap();
+
+        assert_eq!(
+            guides,
+            vec![Arc::new(Guide {
+                channel: Some("24HourFreeMovies.us".to_string()),
+                feed: Some("SD".to_string()),
+                site: "example.com".to_string(),
+                site_id: "24hfree".to_string(),
+                site_name: "24 Hour Free Movies".to_string(),
+                lang: "en".to_string(),
+                sources: vec![GuideSource {
+                    host: "example.com/us/".to_string(),
+                    url: "https://example.com/us/guide.xml".to_string(),
+                    format: "XML".to_string(),
+                }],
+            })]
+        );
+    }
+
+    #[test]
+    fn test_fetch_programs_success() {
+        let server = TestServer::start();
+        let xml = r#"<?xml version="1.0" encoding="UTF-8" ?><tv>
+<programme start="20261214000000 +0000" stop="20261214020000 +0000" channel="24HourFreeMovies.us@SD">
+<title lang="en">Scott Jennings</title>
+</programme>
+</tv>"#;
+        server.server.mock(|when, then| {
+            when.method(GET).path("/guide.xml");
+            then.status(200).body(xml);
+        });
+
+        let client = IptvRestClient::new(server.base_url());
+        let source_url = format!("http://{}/guide.xml", server.server.address());
+        let programs = client.fetch_programs(&source_url).unwrap();
+
+        assert_eq!(programs.len(), 1);
+        assert_eq!(programs[0].channel_id, "24HourFreeMovies.us@SD");
+        assert_eq!(programs[0].title, "Scott Jennings");
+        assert_eq!(
+            programs[0].start,
+            DateTime::parse_from_rfc3339("2026-12-14T00:00:00+00:00")
+                .unwrap()
+                .with_timezone(&Utc)
         );
     }
 }

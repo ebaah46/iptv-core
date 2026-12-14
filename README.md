@@ -44,21 +44,25 @@ iptv-adapter-persistence = { git = "https://github.com/ebaah46/iptv-core", tag =
 
 Your application acts as the composition root: construct the concrete adapters above,
 plus your own `PlayerController` implementation (playback is platform-specific and not
-provided by this library), and wire them into `IptvFacade`:
+provided by this library), and wire them into `IptvFacade`. `data_source` below is the
+same `ChannelDataSource` adapter used to build the catalog repository:
 
 ```rust
 use core::facade::IptvFacade;
 use core::services::{
-    CatalogService, IptvCatalogService, IptvFavoritesService, IpTvPlaybackController,
+    CatalogService, IptvCatalogService, IptvFavoritesService, IptvGuideService,
+    IpTvPlaybackController,
 };
 
 let facade = IptvFacade::new(
     IptvCatalogService::new(repository.clone()),
+    IptvGuideService::new(data_source.clone()),
     IptvFavoritesService::new(persistence, repository.clone()),
     IpTvPlaybackController::new(player, resolver),
 );
 
 let channels = facade.get_catalog_service().search("news");
+let programs = facade.get_guide_service().get_programs(&channel_id)?;
 facade.get_playback_controller().play(&channel_id);
 ```
 
@@ -117,6 +121,28 @@ let channels = favorites.get_favorites();
 `get_favorites()` resolves them to `Channel`s and skips ids that are no longer
 in the catalog. Favorites are ordered most-recent-first.
 
+### Program guide (EPG)
+
+Program schedules are not part of the catalog snapshot; they are resolved on
+demand from the iptv-org `guides.json` mapping and the XMLTV documents it points
+to. `GuideService` resolves a channel id to its guide source, fetches and parses
+the XMLTV `<programme>` entries, and caches parsed sources per URL:
+
+```rust
+use core::GuideService;
+
+let guide = facade.get_guide_service();
+
+let programs = guide.get_programs("BBCNews.uk")?;
+let guides = guide.get_guides()?;
+```
+
+`get_programs()` returns the channel's schedule; each `Program` carries the
+guide-internal channel id (typically `{channel_id}@{feed_id}`) in `channel_id`.
+Parsed sources are cached per URL and shared across channels that use the same
+source; call `clear_cache()` to drop both the guide metadata and parsed-source
+caches.
+
 ## Building
 
 ```
@@ -124,9 +150,8 @@ cargo build
 cargo test
 ```
 
-## What this library does *not* do
+## What this library does _not_ do
 
 - No video rendering or player implementation — you supply a `PlayerController`
   adapter for your platform (e.g. GStreamer or mpv on desktop).
 - No bundled UI of any kind.
-

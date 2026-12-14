@@ -12,9 +12,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /**
-* This client is responsible for providing the actually making the API request
-* to the IPTV provider for the catalog data.
-*/
+ * This client is responsible for providing the actually making the API request
+ * to the IPTV provider for the catalog data.
+ */
 #[derive(Debug, Clone, Default)]
 pub struct HttpClient {
     base_url: String,
@@ -145,13 +145,36 @@ impl HttpClient {
             .context("Failed to read raw response body")?;
         Ok(bytes.to_vec())
     }
+
+    /// Perform a GET against an absolute URL (no `base_url` prefix) and return
+    /// the response body as a `Read` so it can be consumed in a streaming
+    /// fashion. Used for external guide (XMLTV) sources that live on other
+    /// hosts than the catalog API.
+    pub fn get_absolute(&self, url: &str) -> Res<Response> {
+        let response = self
+            .client
+            .get(url)
+            .header("Accept", "application/xml, */*")
+            .send()
+            .with_context(|| format!("Failed to GET guide source: {url}"))?;
+        let status = response.status();
+        if !status.is_success() {
+            let error_body = response.text().unwrap_or_default();
+            bail!(
+                "Guide source returned error status {}: {}",
+                status,
+                error_body
+            );
+        }
+        Ok(response)
+    }
 }
 
 /**
-* This is an internal component to deal with the streaming of a response.
-* It handles the deserialization of a json sequence using the streaming visitor
-* provided by the serde crate.
-*/
+ * This is an internal component to deal with the streaming of a response.
+ * It handles the deserialization of a json sequence using the streaming visitor
+ * provided by the serde crate.
+ */
 struct StreamArrayVisitor<T, Callback> {
     callback: Callback,
     _marker: PhantomData<T>,
@@ -325,7 +348,7 @@ mod tests {
             .get_stream("/logos.json", None::<&()>, |logo: TestLogoDTO| {
                 map_logos_dto(logo)
             })
-            .unwrap_or_else(|e| vec![]);
+            .unwrap_or_else(|_| vec![]);
         assert!(!logos.is_empty());
 
         assert_eq!(

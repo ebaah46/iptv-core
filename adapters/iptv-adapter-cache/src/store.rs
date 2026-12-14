@@ -8,10 +8,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /**
-* This trait wraps the basic store functionality required of a
-* persistent/in-memory cache store. It provides the ability to retrieve, insert
-* and evict a cache item.
-*/
+ * This trait wraps the basic store functionality required of a
+ * persistent/in-memory cache store. It provides the ability to retrieve, insert
+ * and evict a cache item.
+ */
 pub trait Store: Debug + Send + Sync {
     // get an item from the cache and deserialize it into the appropriate type
     fn get_item<T: DeserializeOwned>(&self, key: &str) -> Option<T>;
@@ -24,9 +24,9 @@ pub trait Store: Debug + Send + Sync {
 }
 
 /**
-* This is the concrete implementation of Store providing a file store type
-* of cache.
-*/
+ * This is the concrete implementation of Store providing a file store type
+ * of cache.
+ */
 #[derive(Debug, Clone)]
 pub struct FileStore {
     pub ttl_days: u8,
@@ -131,7 +131,7 @@ mod tests {
             name: "Sports".into(),
             description: "Sports and athletics channels".into(),
         };
-        store.save_item("category:sports", &cat);
+        store.save_item("category:sports", &cat).unwrap();
         let result: Option<Category> = store.get_item("category:sports");
         assert_eq!(result, Some(cat));
     }
@@ -154,8 +154,8 @@ mod tests {
             code: "fr".into(),
             name: "French".into(),
         };
-        store.save_item("lang:1", &lang1);
-        store.save_item("lang:1", &lang2);
+        store.save_item("lang:1", &lang1).unwrap();
+        store.save_item("lang:1", &lang2).unwrap();
         let result: Option<Language> = store.get_item("lang:1");
         assert_eq!(result, Some(lang2));
     }
@@ -168,7 +168,7 @@ mod tests {
             name: "News".into(),
             description: "News channels".into(),
         };
-        store.save_item("category:news", &cat);
+        store.save_item("category:news", &cat).unwrap();
         let before: Option<Category> = store.get_item("category:news");
         assert_eq!(before, Some(cat));
         store.evict("category:news");
@@ -186,7 +186,7 @@ mod tests {
             code: "de".into(),
             name: "German".into(),
         };
-        store.save_item("lang:de", &lang);
+        store.save_item("lang:de", &lang).unwrap();
         let result: Option<Language> = store.get_item("lang:de");
         assert_eq!(result, Some(lang));
     }
@@ -203,8 +203,8 @@ mod tests {
             code: "es".into(),
             name: "Spanish".into(),
         };
-        store.save_item("cat:1", &cat);
-        store.save_item("lang:1", &lang);
+        store.save_item("cat:1", &cat).unwrap();
+        store.save_item("lang:1", &lang).unwrap();
         assert_eq!(store.get_item::<Category>("cat:1"), Some(cat));
         assert_eq!(store.get_item::<Language>("lang:1"), Some(lang));
     }
@@ -216,8 +216,8 @@ mod tests {
             code: "pt".into(),
             name: "Portuguese".into(),
         };
-        store.save_item("lang:pt", &lang);
-        store.save_item("count", 42i32);
+        store.save_item("lang:pt", &lang).unwrap();
+        store.save_item("count", 42i32).unwrap();
         assert_eq!(store.get_item::<Language>("lang:pt"), Some(lang));
         assert_eq!(store.get_item::<i32>("count"), Some(42));
     }
@@ -231,7 +231,7 @@ mod tests {
             name: "Temporary".into(),
             description: "Should expire".into(),
         };
-        store.save_item("category:temp", &cat);
+        store.save_item("category:temp", &cat).unwrap();
         // With TTL = 0, now - inserted_at >= 0 is always true
         let result: Option<Category> = store.get_item("category:temp");
         assert_eq!(result, None);
