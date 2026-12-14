@@ -150,6 +150,27 @@ cargo build
 cargo test
 ```
 
+## CI and releases
+
+GitHub Actions runs on pull requests and pushes to `main`/`master`:
+
+- **CI** (`.github/workflows/ci.yml`) builds the workspace and runs all tests.
+  A failing test fails the workflow and blocks the pull request.
+- **Release** (`.github/workflows/release.yml`) builds and tests the workspace
+  in release mode. When a pull request targeting `main`/`master` is approved,
+  it publishes a pre-release tagged `v<version>-rc.<pr-number>` from the PR
+  head. When the PR is merged, it publishes the final GitHub Release tagged
+  `v<version>` if that tag does not already exist.
+
+The release version is read from `core/Cargo.toml`. You can also trigger the
+release workflow manually with a specific version via `workflow_dispatch`.
+Consumers can depend on a release using its git tag:
+
+```toml
+[dependencies]
+iptv-core = { git = "https://github.com/ebaah46/iptv-core", tag = "v0.5.0" }
+```
+
 ## What this library does _not_ do
 
 - No video rendering or player implementation — you supply a `PlayerController`

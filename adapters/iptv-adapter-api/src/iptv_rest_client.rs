@@ -176,8 +176,8 @@ mod tests {
             channels,
             vec![Arc::new(Channel {
                 id: "channel-1".to_string(),
-                name: "France 3".to_string(),
-                alt_names: vec!["France 3 Paris".to_string()],
+                name: "france 3".to_string(),
+                alt_names: vec!["france 3 paris".to_string()],
                 category_ids: vec!["general".to_string()],
                 country_code: "FR".to_string(),
                 is_nsfw: false,
@@ -216,7 +216,7 @@ mod tests {
             vec![Arc::new(Feed {
                 id: "feed-1".to_string(),
                 channel_id: "channel-1".to_string(),
-                name: "France 3 Paris IDF".to_string(),
+                name: "france 3 paris idf".to_string(),
                 broadcast_codes: vec!["ParisIleDeFrance".to_string()],
                 language_codes: vec!["fr".to_string()],
                 is_main: false,
@@ -278,8 +278,8 @@ mod tests {
         assert_eq!(
             countries,
             vec![Arc::new(Country {
-                code: "FR".to_string(),
-                name: "France".to_string(),
+                code: "fr".to_string(),
+                name: "france".to_string(),
                 languages: vec!["fr".to_string()],
                 flag_url: "🇫🇷".to_string(),
             })]
@@ -305,7 +305,7 @@ mod tests {
             languages,
             vec![Arc::new(Language {
                 code: "fr".to_string(),
-                name: "French".to_string(),
+                name: "french".to_string(),
             })]
         );
     }
