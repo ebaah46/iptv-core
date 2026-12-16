@@ -159,10 +159,16 @@ GitHub Actions runs on pull requests and pushes to `main`/`master`:
 
 - **CI** (`.github/workflows/ci.yml`) builds the workspace and runs all tests.
   A failing test fails the workflow and blocks the pull request.
+- **Version bump** (`.github/workflows/version-bump.yml`) updates the version
+  in `core/Cargo.toml` on the pull request branch based on a release label:
+  `release:patch`, `release:minor`, or `release:major`. If multiple labels are
+  present, the highest bump wins. Removing the label does not revert the bump;
+  change the label or edit the version manually. This workflow only runs for
+  pull requests from branches in this repository; fork PRs must bump manually.
 - **Release** (`.github/workflows/release.yml`) builds and tests the workspace
-  in release mode. When a pull request targeting `main`/`master` is approved,
-  it publishes a pre-release tagged `v<version>-rc.<pr-number>` from the PR
-  head. When the PR is merged, it publishes the final GitHub Release tagged
+  in release mode. When a pull request targeting `master` is approved, it
+  publishes a pre-release tagged `v<version>-rc.<pr-number>` from the PR head.
+  When the PR is merged, it publishes the final GitHub Release tagged
   `v<version>` if that tag does not already exist.
 
 The release version is read from `core/Cargo.toml`. You can also trigger the
