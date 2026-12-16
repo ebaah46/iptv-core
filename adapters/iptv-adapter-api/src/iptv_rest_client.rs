@@ -7,7 +7,7 @@ use core::domain::{
     Categories, channel::Channels, country::Countries, feed::Feeds, guide::Guides,
     language::Languages, program::Programs, stream::Streams,
 };
-use core::ports::ChannelDataSource;
+use core::ports::{ChannelDataSource, ProgramDataSource};
 use std::io::BufReader;
 use std::sync::Arc;
 
@@ -91,12 +91,6 @@ impl ChannelDataSource for IptvRestClient {
         Ok(guides)
     }
 
-    fn fetch_programs(&self, source_url: &str) -> Res<Programs> {
-        let response = self.client.get_absolute(source_url)?;
-        let reader = BufReader::new(response);
-        crate::xmltv::parse_xmltv(reader)
-    }
-
     fn fetch_logos(&self) -> Res<core::domain::logo::Logos> {
         let path = "/logos.json";
         let query: Option<&()> = None;
@@ -104,6 +98,14 @@ impl ChannelDataSource for IptvRestClient {
             .client
             .get_stream(path, query, |dto: LogoDTO| crate::mapper::map_logo_dto(dto))?;
         Ok(logos)
+    }
+}
+
+impl ProgramDataSource for IptvRestClient {
+    fn fetch_programs(&self, source_url: &str) -> Res<Programs> {
+        let response = self.client.get_absolute(source_url)?;
+        let reader = BufReader::new(response);
+        crate::xmltv::parse_xmltv(reader)
     }
 }
 

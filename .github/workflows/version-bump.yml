@@ -1,0 +1,95 @@
+name: Version bump
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    branches: [master]
+
+concurrency:
+  group: version-bump-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  bump-version:
+    name: Bump version from release label
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Bump workspace version
+        env:
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          BUMP=""
+          case ",$LABELS," in
+            *,release:major,*) BUMP="major" ;;
+            *,release:minor,*) BUMP="minor" ;;
+            *,release:patch,*) BUMP="patch" ;;
+          esac
+
+          if [ -z "$BUMP" ]; then
+            echo "No release label found; leaving version unchanged."
+            exit 0
+          fi
+
+          git fetch origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          BASE_VERSION=$(git show "origin/${BASE_REF}:Cargo.toml" \
+            | sed -n 's/^version = "\(.*\)"/\1/p' \
+            | head -n 1)
+
+          # Fallback for branches that predate the unified workspace version.
+          if [ -z "$BASE_VERSION" ]; then
+            BASE_VERSION=$(git show "origin/${BASE_REF}:core/Cargo.toml" \
+              | sed -n 's/^version = "\(.*\)"/\1/p' \
+              | head -n 1)
+          fi
+
+          if [ -z "$BASE_VERSION" ]; then
+            echo "Could not determine base version from Cargo.toml or core/Cargo.toml on ${BASE_REF}" >&2
+            exit 1
+          fi
+
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${BASE_VERSION%%-*}"
+          case "$BUMP" in
+            major)
+              MAJOR=$((MAJOR + 1))
+              MINOR=0
+              PATCH=0
+              ;;
+            minor)
+              MINOR=$((MINOR + 1))
+              PATCH=0
+              ;;
+            patch)
+              PATCH=$((PATCH + 1))
+              ;;
+          esac
+          NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+
+          sed -i -E "0,/^version = \"[^\"]+\"/s/^version = \"[^\"]+\"/version = \"${NEW_VERSION}\"/" Cargo.toml
+
+          if git diff --quiet -- Cargo.toml; then
+            echo "Cargo.toml is already at ${NEW_VERSION}; nothing to commit."
+            exit 0
+          fi
+
+          cargo metadata --format-version 1 > /dev/null
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock
+          git commit -m "chore(release): bump version to ${NEW_VERSION}"
+          git push origin "HEAD:refs/heads/${HEAD_REF}"

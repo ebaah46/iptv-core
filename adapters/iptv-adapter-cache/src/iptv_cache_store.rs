@@ -5,11 +5,11 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 /**
-* This is the concrete cache implementation that supports file based caching
-* for the IPTV library. This cache implementation provides a persistent
-* file store relying on the underlying store to provide the basic caching
-* functionality needed.
-*/
+ * This is the concrete cache implementation that supports file based caching
+ * for the IPTV library. This cache implementation provides a persistent
+ * file store relying on the underlying store to provide the basic caching
+ * functionality needed.
+ */
 
 #[derive(Debug)]
 pub struct IptvCacheStore<S: Store> {
@@ -81,6 +81,16 @@ impl<S: Store> CacheStore for IptvCacheStore<S> {
         self.store
             .get_item("iptv:languages")
             .with_context(|| "No known languages for given key:iptv:languages")
+    }
+
+    fn save_guides(&self, guides: &core::domain::guide::Guides) -> Res<()> {
+        self.store.save_item("iptv:guides", guides)
+    }
+
+    fn load_guides(&self) -> Res<core::domain::guide::Guides> {
+        self.store
+            .get_item("iptv:guides")
+            .with_context(|| "No known guides for given key: iptv:guides")
     }
 
     fn save_programs(&self, programs: &core::domain::program::Programs) -> Res<()> {

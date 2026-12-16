@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version (e.g. 0.5.0). Defaults to the version in core/Cargo.toml."
+        description: "Release version (e.g. 0.5.0). Defaults to the version in Cargo.toml."
         required: false
         type: string
 
@@ -59,7 +59,7 @@ jobs:
           if [ -n "$INPUT_VERSION" ]; then
             VERSION="$INPUT_VERSION"
           else
-            VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' core/Cargo.toml | head -n 1)
+            VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           fi
           VERSION="${VERSION#v}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"

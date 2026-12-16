@@ -1,5 +1,6 @@
 use crate::domain::{
-    CatalogSnapshot, Categories, Channel, Channels, Countries, Feeds, Languages, Logos, Streams,
+    CatalogSnapshot, Categories, Channel, Channels, Countries, Feeds, Guides, Languages, Logos,
+    Streams,
 };
 use crate::ports::{CacheStore, ChannelDataSource};
 use anyhow::{Result as Res, anyhow};
@@ -46,6 +47,12 @@ pub trait CatalogRepository: Debug + Send + Sync {
 
     /// Retrieve all logos of the channels available
     fn get_logos(&self) -> Logos;
+
+    /// Retrieve all guide metadata (channel -> XMLTV source mappings)
+    fn get_guides(&self) -> Guides;
+
+    /// Retrieve guide metadata entries bound to the given channel id.
+    fn get_guides_by_channel(&self, channel_id: &str) -> Guides;
 
     /// Load the catalog, preferring a fresh cache and falling back to the
     /// network when the cache is missing or stale.
@@ -107,6 +114,9 @@ pub struct IptvCatalogRepository {
     countries: RwLock<Countries>,
     languages: RwLock<Languages>,
     logos: RwLock<Logos>,
+    guides: RwLock<Guides>,
+    /// Guide entries indexed by lowercase channel id.
+    guides_by_channel: RwLock<HashMap<String, Guides>>,
 }
 
 impl IptvCatalogRepository {
@@ -122,6 +132,8 @@ impl IptvCatalogRepository {
             countries: Default::default(),
             languages: Default::default(),
             logos: Default::default(),
+            guides: Default::default(),
+            guides_by_channel: Default::default(),
         }
     }
     /// Fetch the whole catalog from the data source. Any endpoint failure
@@ -137,6 +149,7 @@ impl IptvCatalogRepository {
             let categories = s.spawn(|| source.fetch_categories());
             let languages = s.spawn(|| source.fetch_languages());
             let logos = s.spawn(|| source.fetch_logos());
+            let guides = s.spawn(|| source.fetch_guides());
 
             Ok(CatalogSnapshot {
                 channels: channels
@@ -166,6 +179,10 @@ impl IptvCatalogRepository {
                 logos: logos
                     .join()
                     .map_err(|_| anyhow!("logos thread panicked"))
+                    .and_then(|r| r)?,
+                guides: guides
+                    .join()
+                    .map_err(|_| anyhow!("guides thread panicked"))
                     .and_then(|r| r)?,
             })
         })
@@ -210,6 +227,18 @@ impl IptvCatalogRepository {
         *self.countries.write() = snapshot.countries;
         *self.languages.write() = snapshot.languages;
         *self.logos.write() = snapshot.logos;
+
+        let mut guides_by_channel: HashMap<String, Guides> = HashMap::new();
+        for guide in &snapshot.guides {
+            if let Some(channel) = &guide.channel {
+                guides_by_channel
+                    .entry(channel.to_ascii_lowercase())
+                    .or_default()
+                    .push(guide.clone());
+            }
+        }
+        *self.guides.write() = snapshot.guides;
+        *self.guides_by_channel.write() = guides_by_channel;
     }
 
     /// Write the snapshot to the cache. Failures are logged but never block
@@ -254,6 +283,12 @@ impl IptvCatalogRepository {
         if let Err(e) = self.cache.save_logos(&snapshot.logos) {
             warn!(
                 "IptvCatalogRepository - persist -  failed to cache logos: {}",
+                e
+            );
+        }
+        if let Err(e) = self.cache.save_guides(&snapshot.guides) {
+            warn!(
+                "IptvCatalogRepository - persist -  failed to cache guides: {}",
                 e
             );
         }
@@ -322,6 +357,18 @@ impl CatalogRepository for IptvCatalogRepository {
         read_guard.clone()
     }
 
+    fn get_guides(&self) -> Guides {
+        self.guides.read().clone()
+    }
+
+    fn get_guides_by_channel(&self, channel_id: &str) -> Guides {
+        self.guides_by_channel
+            .read()
+            .get(&channel_id.to_ascii_lowercase())
+            .cloned()
+            .unwrap_or_default()
+    }
+
     fn load(&self) -> Res<LoadOutcome> {
         let _guard = self.load_lock.lock();
         if let Some(snapshot) = self.cache.load_snapshot() {
@@ -344,7 +391,8 @@ impl CatalogRepository for IptvCatalogRepository {
 mod tests {
     use super::*;
     use crate::domain::{
-        CatalogSnapshot, Category, Country, Feed, Guides, Language, Logo, Logos, Programs, Stream,
+        CatalogSnapshot, Category, Country, Feed, Guide, GuideSource, Guides, Language, Logo,
+        Logos, Programs, Stream,
     };
     use anyhow::Result as Res;
     use anyhow::anyhow;
@@ -365,6 +413,7 @@ mod tests {
         countries: RwLock<Countries>,
         languages: RwLock<Languages>,
         logos: RwLock<Logos>,
+        guides: RwLock<Guides>,
         fetch_calls: AtomicUsize,
         fail_fetches: AtomicBool,
     }
@@ -411,11 +460,11 @@ mod tests {
         }
 
         fn fetch_guides(&self) -> Res<Guides> {
-            Ok(vec![])
-        }
-
-        fn fetch_programs(&self, _source_url: &str) -> Res<Programs> {
-            Ok(vec![])
+            self.fetch_calls.fetch_add(1, Ordering::SeqCst);
+            if self.fail_fetches.load(Ordering::SeqCst) {
+                return Err(anyhow!("network down"));
+            }
+            Ok(self.guides.read().clone())
         }
 
         fn fetch_categories(&self) -> Res<Categories> {
@@ -443,9 +492,11 @@ mod tests {
         save_channels_ok: bool,
         save_feeds_ok: bool,
         save_streams_ok: bool,
+        save_guides_ok: bool,
         save_channels_calls: AtomicUsize,
         save_feeds_calls: AtomicUsize,
         save_streams_calls: AtomicUsize,
+        save_guides_calls: AtomicUsize,
         channels: Option<Channels>,
         feeds: Option<Feeds>,
         streams: Option<Streams>,
@@ -453,6 +504,7 @@ mod tests {
         countries: Option<Countries>,
         languages: Option<Languages>,
         logos: Option<Logos>,
+        guides: Option<Guides>,
     }
 
     impl Default for MockCacheStore {
@@ -461,9 +513,11 @@ mod tests {
                 save_channels_ok: true,
                 save_feeds_ok: true,
                 save_streams_ok: true,
+                save_guides_ok: true,
                 save_channels_calls: AtomicUsize::new(0),
                 save_feeds_calls: AtomicUsize::new(0),
                 save_streams_calls: AtomicUsize::new(0),
+                save_guides_calls: AtomicUsize::new(0),
                 channels: None,
                 feeds: None,
                 streams: None,
@@ -471,6 +525,7 @@ mod tests {
                 countries: None,
                 languages: None,
                 logos: None,
+                guides: None,
             }
         }
     }
@@ -491,6 +546,11 @@ mod tests {
             self
         }
 
+        fn with_save_guides_failing(mut self) -> Self {
+            self.save_guides_ok = false;
+            self
+        }
+
         /// Simulate a fully populated cache holding the given snapshot.
         fn with_cached_snapshot(mut self, snapshot: CatalogSnapshot) -> Self {
             self.channels = Some(snapshot.channels);
@@ -500,6 +560,7 @@ mod tests {
             self.countries = Some(snapshot.countries);
             self.languages = Some(snapshot.languages);
             self.logos = Some(snapshot.logos);
+            self.guides = Some(snapshot.guides);
             self
         }
     }
@@ -576,6 +637,21 @@ mod tests {
             self.languages
                 .clone()
                 .ok_or_else(|| anyhow!("no cached languages"))
+        }
+
+        fn save_guides(&self, _guides: &Guides) -> Res<()> {
+            self.save_guides_calls.fetch_add(1, Ordering::SeqCst);
+            if self.save_guides_ok {
+                Ok(())
+            } else {
+                Err(anyhow!("save_guides failed"))
+            }
+        }
+
+        fn load_guides(&self) -> Res<Guides> {
+            self.guides
+                .clone()
+                .ok_or_else(|| anyhow!("no cached guides"))
         }
 
         fn save_programs(&self, _programs: &Programs) -> Res<()> {
@@ -667,6 +743,22 @@ mod tests {
         })
     }
 
+    fn guide(channel: &str, url: &str) -> Arc<Guide> {
+        Arc::new(Guide {
+            channel: Some(channel.to_string()),
+            feed: None,
+            site: "example.com".to_string(),
+            site_id: "site-id".to_string(),
+            site_name: "Example".to_string(),
+            lang: "en".to_string(),
+            sources: vec![GuideSource {
+                host: "example.com".to_string(),
+                url: url.to_string(),
+                format: "XML".to_string(),
+            }],
+        })
+    }
+
     /// A fully populated snapshot used by the cache-aware load tests.
     fn snapshot() -> CatalogSnapshot {
         CatalogSnapshot {
@@ -677,6 +769,7 @@ mod tests {
             countries: vec![country("US", "United States", &["en"])],
             languages: vec![language("en", "English")],
             logos: vec![logo("ch1", "https://ch1-logo.png")],
+            guides: vec![guide("ch1", "https://example.com/guide.xml")],
         }
     }
 
@@ -689,6 +782,7 @@ mod tests {
             categories: RwLock::new(vec![category("news", "News")]),
             countries: RwLock::new(vec![country("US", "United States", &["en"])]),
             languages: RwLock::new(vec![language("en", "English")]),
+            guides: RwLock::new(vec![guide("ch1", "https://example.com/guide.xml")]),
             ..Default::default()
         };
         let repository =
@@ -712,6 +806,14 @@ mod tests {
             vec![country("US", "United States", &["en"])]
         );
         assert_eq!(repository.get_languages(), vec![language("en", "English")]);
+        assert_eq!(
+            repository.get_guides(),
+            vec![guide("ch1", "https://example.com/guide.xml")]
+        );
+        assert_eq!(
+            repository.get_guides_by_channel("ch1"),
+            vec![guide("ch1", "https://example.com/guide.xml")]
+        );
     }
 
     #[test]
@@ -1351,6 +1453,14 @@ mod tests {
             repository.get_logos(),
             vec![logo("ch1", "https://ch1-logo.png")]
         );
+        assert_eq!(
+            repository.get_guides(),
+            vec![guide("ch1", "https://example.com/guide.xml")]
+        );
+        assert_eq!(
+            repository.get_guides_by_channel("ch1"),
+            vec![guide("ch1", "https://example.com/guide.xml")]
+        );
     }
 
     #[test]
@@ -1364,6 +1474,7 @@ mod tests {
         assert_eq!(cache.save_channels_calls.load(Ordering::SeqCst), 0);
         assert_eq!(cache.save_feeds_calls.load(Ordering::SeqCst), 0);
         assert_eq!(cache.save_streams_calls.load(Ordering::SeqCst), 0);
+        assert_eq!(cache.save_guides_calls.load(Ordering::SeqCst), 0);
     }
 
     #[test]
@@ -1385,6 +1496,7 @@ mod tests {
         assert_eq!(cache.save_channels_calls.load(Ordering::SeqCst), 1);
         assert_eq!(cache.save_feeds_calls.load(Ordering::SeqCst), 1);
         assert_eq!(cache.save_streams_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(cache.save_guides_calls.load(Ordering::SeqCst), 1);
     }
 
     #[test]
@@ -1469,6 +1581,138 @@ mod tests {
         assert_eq!(
             repository.get_candidate_streams("ch1", Some("feed1")),
             Some(vec![stream("ch1", "feed1")])
+        );
+    }
+
+    #[test]
+    fn refresh_replaces_guides_on_second_call() {
+        let data_source = Arc::new(MockDataSource {
+            guides: RwLock::new(vec![guide("ch1", "https://example.com/old.xml")]),
+            ..Default::default()
+        });
+        let repository =
+            IptvCatalogRepository::new(data_source.clone(), Arc::new(MockCacheStore::default()));
+
+        repository.refresh().unwrap();
+        assert_eq!(
+            repository.get_guides(),
+            vec![guide("ch1", "https://example.com/old.xml")]
+        );
+
+        *data_source.guides.write() = vec![guide("ch2", "https://example.com/new.xml")];
+        repository.refresh().unwrap();
+
+        assert_eq!(
+            repository.get_guides(),
+            vec![guide("ch2", "https://example.com/new.xml")]
+        );
+        assert!(repository.get_guides_by_channel("ch1").is_empty());
+        assert_eq!(
+            repository.get_guides_by_channel("ch2"),
+            vec![guide("ch2", "https://example.com/new.xml")]
+        );
+    }
+
+    #[test]
+    fn get_guides_returns_empty_before_refresh() {
+        let repository = IptvCatalogRepository::new(
+            Arc::new(MockDataSource {
+                guides: RwLock::new(vec![guide("ch1", "https://example.com/guide.xml")]),
+                ..Default::default()
+            }),
+            Arc::new(MockCacheStore::default()),
+        );
+
+        assert!(repository.get_guides().is_empty());
+        assert!(repository.get_guides_by_channel("ch1").is_empty());
+    }
+
+    #[test]
+    fn get_guides_by_channel_is_case_insensitive() {
+        let data_source = MockDataSource {
+            guides: RwLock::new(vec![guide("BBCNews.uk", "https://example.com/guide.xml")]),
+            ..Default::default()
+        };
+        let repository =
+            IptvCatalogRepository::new(Arc::new(data_source), Arc::new(MockCacheStore::default()));
+
+        repository.refresh().unwrap();
+
+        assert_eq!(
+            repository.get_guides_by_channel("bbcnews.uk"),
+            vec![guide("BBCNews.uk", "https://example.com/guide.xml")]
+        );
+        assert_eq!(
+            repository.get_guides_by_channel("BBCNEWS.UK"),
+            vec![guide("BBCNews.uk", "https://example.com/guide.xml")]
+        );
+    }
+
+    #[test]
+    fn load_fetches_when_cache_missing_guides() {
+        let data_source = Arc::new(MockDataSource {
+            guides: RwLock::new(vec![guide("ch1", "https://example.com/guide.xml")]),
+            ..Default::default()
+        });
+        let mut cached = snapshot();
+        cached.guides = vec![];
+        let cache = Arc::new(MockCacheStore {
+            channels: Some(cached.channels),
+            feeds: Some(cached.feeds),
+            streams: Some(cached.streams),
+            categories: Some(cached.categories),
+            countries: Some(cached.countries),
+            languages: Some(cached.languages),
+            logos: Some(cached.logos),
+            guides: None,
+            ..Default::default()
+        });
+        let repository = IptvCatalogRepository::new(data_source.clone(), cache);
+
+        let outcome = repository.load().unwrap();
+
+        assert_eq!(outcome.source, CatalogSource::Network);
+        assert_eq!(
+            repository.get_guides(),
+            vec![guide("ch1", "https://example.com/guide.xml")]
+        );
+    }
+
+    #[test]
+    fn refresh_publishes_guides_when_cache_save_fails() {
+        let data_source = MockDataSource {
+            guides: RwLock::new(vec![guide("ch1", "https://example.com/guide.xml")]),
+            ..Default::default()
+        };
+        let cache = Arc::new(MockCacheStore::default().with_save_guides_failing());
+        let repository = IptvCatalogRepository::new(Arc::new(data_source), cache.clone());
+
+        repository.refresh().unwrap();
+
+        assert_eq!(cache.save_guides_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            repository.get_guides(),
+            vec![guide("ch1", "https://example.com/guide.xml")]
+        );
+    }
+
+    #[test]
+    fn refresh_fails_when_guides_fetch_fails() {
+        let data_source = Arc::new(MockDataSource {
+            guides: RwLock::new(vec![guide("ch1", "https://example.com/guide.xml")]),
+            ..Default::default()
+        });
+        let repository =
+            IptvCatalogRepository::new(data_source.clone(), Arc::new(MockCacheStore::default()));
+
+        repository.refresh().unwrap();
+        data_source.fail_fetches.store(true, Ordering::SeqCst);
+
+        assert!(repository.refresh().is_err());
+        // Existing published state is preserved.
+        assert_eq!(
+            repository.get_guides(),
+            vec![guide("ch1", "https://example.com/guide.xml")]
         );
     }
 }
