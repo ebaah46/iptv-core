@@ -50,8 +50,15 @@ jobs:
             | sed -n 's/^version = "\(.*\)"/\1/p' \
             | head -n 1)
 
+          # Fallback for branches that predate the unified workspace version.
           if [ -z "$BASE_VERSION" ]; then
-            echo "Could not determine base version from Cargo.toml on ${BASE_REF}" >&2
+            BASE_VERSION=$(git show "origin/${BASE_REF}:core/Cargo.toml" \
+              | sed -n 's/^version = "\(.*\)"/\1/p' \
+              | head -n 1)
+          fi
+
+          if [ -z "$BASE_VERSION" ]; then
+            echo "Could not determine base version from Cargo.toml or core/Cargo.toml on ${BASE_REF}" >&2
             exit 1
           fi
 
