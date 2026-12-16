@@ -1,5 +1,6 @@
 use crate::domain::{
-    CatalogSnapshot, Categories, Channels, Countries, Feeds, Languages, Logos, Programs, Streams,
+    CatalogSnapshot, Categories, Channels, Countries, Feeds, Guides, Languages, Logos, Programs,
+    Streams,
 };
 use anyhow::Result as Res;
 use std::fmt::Debug;
@@ -48,6 +49,12 @@ pub trait CacheStore: Debug + Send + Sync {
     // Retrieved cached languages
     fn load_languages(&self) -> Res<Languages>;
 
+    // Cache guide metadata (channel -> XMLTV source mappings)
+    fn save_guides(&self, guides: &Guides) -> Res<()>;
+
+    // Retrieve cached guide metadata
+    fn load_guides(&self) -> Res<Guides>;
+
     // Cache programs data
     fn save_programs(&self, programs: &Programs) -> Res<()>;
 
@@ -73,6 +80,7 @@ pub trait CacheStore: Debug + Send + Sync {
             countries: self.load_countries().ok()?,
             languages: self.load_languages().ok()?,
             logos: self.load_logos().ok()?,
+            guides: self.load_guides().ok()?,
         })
     }
 }

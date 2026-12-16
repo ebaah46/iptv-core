@@ -3,7 +3,6 @@ use crate::domain::country::Countries;
 use crate::domain::feed::Feeds;
 use crate::domain::guide::Guides;
 use crate::domain::language::Languages;
-use crate::domain::program::Programs;
 use crate::domain::stream::Streams;
 use crate::domain::{Channels, Logos};
 use anyhow::Result as Res;
@@ -35,12 +34,8 @@ pub trait ChannelDataSource: Debug + Send + Sync {
 
     // Retrieves the guide metadata (channel -> XMLTV source mappings)
     // from this IPTV repository. The actual schedules are fetched from
-    // the sources described by these guides via `fetch_programs`.
+    // the sources described by these guides via `ProgramDataSource`.
     fn fetch_guides(&self) -> Res<Guides>;
-
-    // Retrieves and parses the program schedule ("program outline") from
-    // the given XMLTV source URL, returning the `<programme>` entries found.
-    fn fetch_programs(&self, source_url: &str) -> Res<Programs>;
 
     // Retrieves a list of categories for the provided channels
     fn fetch_categories(&self) -> Res<Categories>;

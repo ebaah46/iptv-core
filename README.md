@@ -45,7 +45,8 @@ iptv-adapter-persistence = { git = "https://github.com/ebaah46/iptv-core", tag =
 Your application acts as the composition root: construct the concrete adapters above,
 plus your own `PlayerController` implementation (playback is platform-specific and not
 provided by this library), and wire them into `IptvFacade`. `data_source` below is the
-same `ChannelDataSource` adapter used to build the catalog repository:
+same adapter used to build the catalog repository; it implements both
+`ChannelDataSource` and `ProgramDataSource`:
 
 ```rust
 use core::facade::IptvFacade;
@@ -56,7 +57,7 @@ use core::services::{
 
 let facade = IptvFacade::new(
     IptvCatalogService::new(repository.clone()),
-    IptvGuideService::new(data_source.clone()),
+    IptvGuideService::new(repository.clone(), data_source.clone()),
     IptvFavoritesService::new(persistence, repository.clone()),
     IpTvPlaybackController::new(player, resolver),
 );
@@ -123,10 +124,12 @@ in the catalog. Favorites are ordered most-recent-first.
 
 ### Program guide (EPG)
 
-Program schedules are not part of the catalog snapshot; they are resolved on
-demand from the iptv-org `guides.json` mapping and the XMLTV documents it points
-to. `GuideService` resolves a channel id to its guide source, fetches and parses
-the XMLTV `<programme>` entries, and caches parsed sources per URL:
+Guide metadata from `guides.json` is part of the catalog snapshot and is loaded,
+cached, and refreshed with the rest of the catalog. The actual program schedules
+are not part of the snapshot; they are resolved on demand from the XMLTV
+documents referenced by that metadata. `GuideService` resolves a channel id to
+its guide source, fetches and parses the XMLTV `<programme>` entries, and caches
+parsed sources per URL:
 
 ```rust
 use core::GuideService;
@@ -140,8 +143,8 @@ let guides = guide.get_guides()?;
 `get_programs()` returns the channel's schedule; each `Program` carries the
 guide-internal channel id (typically `{channel_id}@{feed_id}`) in `channel_id`.
 Parsed sources are cached per URL and shared across channels that use the same
-source; call `clear_cache()` to drop both the guide metadata and parsed-source
-caches.
+source; call `clear_cache()` to drop the parsed-source cache. Guide metadata is
+refreshed through the catalog service's `refresh()`.
 
 ## Building
 

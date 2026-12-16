@@ -1,5 +1,5 @@
 use crate::domain::{
-    Categories, Channel, Channels, Countries, Feeds, Languages, Logos, Stream, Streams,
+    Categories, Channel, Channels, Countries, Feeds, Guides, Languages, Logos, Stream, Streams,
 };
 use crate::ports::FavoritesStore;
 use crate::services::CatalogRepository;
@@ -28,6 +28,7 @@ pub(crate) struct MockCatalogRepository {
     countries: Countries,
     languages: Languages,
     logos: Logos,
+    guides: Guides,
     refresh_count: AtomicUsize,
 }
 
@@ -98,6 +99,11 @@ impl MockCatalogRepository {
         self.logos = logos;
         self
     }
+
+    pub(crate) fn with_guides(mut self, guides: Guides) -> Self {
+        self.guides = guides;
+        self
+    }
 }
 
 impl CatalogRepository for MockCatalogRepository {
@@ -150,6 +156,23 @@ impl CatalogRepository for MockCatalogRepository {
 
     fn get_logos(&self) -> Logos {
         self.logos.clone()
+    }
+
+    fn get_guides(&self) -> Guides {
+        self.guides.clone()
+    }
+
+    fn get_guides_by_channel(&self, channel_id: &str) -> Guides {
+        self.guides
+            .iter()
+            .filter(|guide| {
+                guide
+                    .channel
+                    .as_deref()
+                    .is_some_and(|channel| channel.eq_ignore_ascii_case(channel_id))
+            })
+            .cloned()
+            .collect()
     }
 
     fn refresh(&self) -> Res<()> {
