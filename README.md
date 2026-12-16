@@ -159,8 +159,9 @@ GitHub Actions runs on pull requests and pushes to `main`/`master`:
 
 - **CI** (`.github/workflows/ci.yml`) builds the workspace and runs all tests.
   A failing test fails the workflow and blocks the pull request.
-- **Version bump** (`.github/workflows/version-bump.yml`) updates the version
-  in `core/Cargo.toml` on the pull request branch based on a release label:
+- **Version bump** (`.github/workflows/version-bump.yml`) updates the shared
+  workspace version in the root `Cargo.toml` on the pull request branch based
+  on a release label:
   `release:patch`, `release:minor`, or `release:major`. If multiple labels are
   present, the highest bump wins. Removing the label does not revert the bump;
   change the label or edit the version manually. This workflow only runs for
@@ -171,8 +172,9 @@ GitHub Actions runs on pull requests and pushes to `main`/`master`:
   When the PR is merged, it publishes the final GitHub Release tagged
   `v<version>` if that tag does not already exist.
 
-The release version is read from `core/Cargo.toml`. You can also trigger the
-release workflow manually with a specific version via `workflow_dispatch`.
+All workspace crates share the version declared in `[workspace.package]` in the
+root `Cargo.toml`. The release version is read from there. You can also trigger
+the release workflow manually with a specific version via `workflow_dispatch`.
 Consumers can depend on a release using its git tag:
 
 ```toml

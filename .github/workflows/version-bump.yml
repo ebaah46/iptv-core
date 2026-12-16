@@ -24,7 +24,10 @@ jobs:
           ref: ${{ github.event.pull_request.head.ref }}
           fetch-depth: 0
 
-      - name: Bump core/Cargo.toml version
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Bump workspace version
         env:
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
@@ -43,12 +46,12 @@ jobs:
           fi
 
           git fetch origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
-          BASE_VERSION=$(git show "origin/${BASE_REF}:core/Cargo.toml" \
+          BASE_VERSION=$(git show "origin/${BASE_REF}:Cargo.toml" \
             | sed -n 's/^version = "\(.*\)"/\1/p' \
             | head -n 1)
 
           if [ -z "$BASE_VERSION" ]; then
-            echo "Could not determine base version from core/Cargo.toml on ${BASE_REF}" >&2
+            echo "Could not determine base version from Cargo.toml on ${BASE_REF}" >&2
             exit 1
           fi
 
@@ -69,15 +72,17 @@ jobs:
           esac
           NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
 
-          sed -i -E "0,/^version = \"[^\"]+\"/s/^version = \"[^\"]+\"/version = \"${NEW_VERSION}\"/" core/Cargo.toml
+          sed -i -E "0,/^version = \"[^\"]+\"/s/^version = \"[^\"]+\"/version = \"${NEW_VERSION}\"/" Cargo.toml
 
-          if git diff --quiet -- core/Cargo.toml; then
-            echo "core/Cargo.toml is already at ${NEW_VERSION}; nothing to commit."
+          if git diff --quiet -- Cargo.toml; then
+            echo "Cargo.toml is already at ${NEW_VERSION}; nothing to commit."
             exit 0
           fi
 
+          cargo metadata --format-version 1 > /dev/null
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add core/Cargo.toml
+          git add Cargo.toml Cargo.lock
           git commit -m "chore(release): bump version to ${NEW_VERSION}"
           git push origin "HEAD:refs/heads/${HEAD_REF}"
