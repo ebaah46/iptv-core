@@ -137,7 +137,7 @@ use core::GuideService;
 let guide = facade.get_guide_service();
 
 let programs = guide.get_programs("BBCNews.uk")?;
-let guides = guide.get_guides()?;
+let guides = guide.get_guides();
 ```
 
 `get_programs()` returns the channel's schedule; each `Program` carries the

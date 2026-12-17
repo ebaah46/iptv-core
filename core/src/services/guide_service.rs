@@ -19,7 +19,10 @@ use std::sync::Arc;
 
 pub trait GuideService: Debug + Send + Sync {
     /// Returns the full guide metadata (channel -> XMLTV source mappings).
-    fn get_guides(&self) -> Res<Guides>;
+    fn get_guides(&self) -> Guides;
+
+    /// Returns the guide metadata entries bound to the given channel id.
+    fn get_guides_by_channel(&self, channel_id: &str) -> Guides;
 
     /// Returns the program outline for the given channel id.
     ///
@@ -74,8 +77,12 @@ impl IptvGuideService {
 }
 
 impl GuideService for IptvGuideService {
-    fn get_guides(&self) -> Res<Guides> {
-        Ok(self.repository.get_guides())
+    fn get_guides(&self) -> Guides {
+        self.repository.get_guides()
+    }
+
+    fn get_guides_by_channel(&self, channel_id: &str) -> Guides {
+        self.repository.get_guides_by_channel(channel_id)
     }
 
     fn get_programs(&self, channel_id: &str) -> Res<Programs> {
@@ -242,9 +249,28 @@ mod tests {
         let source = Arc::new(MockProgramDataSource::default());
         let service = IptvGuideService::new(repository, source.clone());
 
-        assert_eq!(service.get_guides().unwrap().len(), 1);
-        assert_eq!(service.get_guides().unwrap().len(), 1);
+        assert_eq!(service.get_guides().len(), 1);
+        assert_eq!(service.get_guides().len(), 1);
         assert_eq!(source.program_fetches(), 0);
+    }
+
+    #[test]
+    fn get_guides_by_channel_returns_only_matching_guides() {
+        let repository = Arc::new(MockCatalogRepository::default().with_guides(vec![
+            guide("BBCOne.uk", None, "https://example.com/bbc.xml"),
+            guide("BBCNews.uk", Some("SD"), "https://example.com/news.xml"),
+        ]));
+        let source = Arc::new(MockProgramDataSource::default());
+        let service = IptvGuideService::new(repository, source);
+
+        let guides = service.get_guides_by_channel("bbcnews.uk");
+        assert_eq!(guides.len(), 1);
+        assert_eq!(guides[0].channel.as_deref(), Some("BBCNews.uk"));
+        assert!(
+            service
+                .get_guides_by_channel("missing.channel")
+                .is_empty()
+        );
     }
 
     #[test]
