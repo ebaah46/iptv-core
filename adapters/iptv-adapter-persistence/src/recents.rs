@@ -1,9 +1,9 @@
-use anyhow::{Context, Result as Res};
+use crate::tables::RECENTS;
+use anyhow::Result as Res;
 use core::ports::RecentsStore;
 use log::warn;
 use redb::{Database, ReadableDatabase};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use std::sync::Arc;
 
 /**
@@ -12,8 +12,10 @@ use std::sync::Arc;
  * Recents are a single ordered list of channel ids, so they are stored as one
  * versioned snapshot under a fixed key. The version field leaves room to
  * migrate the on-disk format later without guessing at the payload shape.
+ *
+ * The database handle is shared through `RedbDatabase`; this store owns only
+ * the `recents` table.
  */
-const TABLE: redb::TableDefinition<&str, &[u8]> = redb::TableDefinition::new("recents");
 const KEY: &str = "recents:channel_ids";
 const FORMAT_VERSION: u8 = 1;
 
@@ -29,18 +31,15 @@ pub struct RedbRecentsStore {
 }
 
 impl RedbRecentsStore {
-    pub fn new(path: impl Into<PathBuf>) -> Res<Self> {
-        let path = path.into();
-        let db = Database::create(&path)
-            .with_context(|| format!("failed to open recents database at {}", path.display()))?;
-        Ok(Self { db: Arc::new(db) })
+    pub(crate) fn from_db(db: Arc<Database>) -> Self {
+        Self { db }
     }
 }
 
 impl RecentsStore for RedbRecentsStore {
     fn load(&self) -> Res<Vec<String>> {
         let read_txn = self.db.begin_read()?;
-        let table = match read_txn.open_table(TABLE) {
+        let table = match read_txn.open_table(RECENTS) {
             Ok(table) => table,
             // Nothing has been saved yet, so the table does not exist.
             Err(redb::TableError::TableDoesNotExist(_)) => return Ok(Vec::new()),
@@ -69,7 +68,7 @@ impl RecentsStore for RedbRecentsStore {
 
         let write_txn = self.db.begin_write()?;
         {
-            let mut table = write_txn.open_table(TABLE)?;
+            let mut table = write_txn.open_table(RECENTS)?;
             table.insert(KEY, data.as_slice())?;
         }
         write_txn.commit()?;
@@ -80,7 +79,9 @@ impl RecentsStore for RedbRecentsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RedbDatabase;
     use std::env::temp_dir;
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     static TEST_COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -89,7 +90,7 @@ mod tests {
         let counter = TEST_COUNTER.fetch_add(1, Ordering::SeqCst);
         let path = temp_dir().join(format!("test_recents_{counter}.redb"));
         let _ = std::fs::remove_file(&path);
-        let store = RedbRecentsStore::new(path.clone()).unwrap();
+        let store = RedbDatabase::open(path.clone()).unwrap().recents();
         (store, path)
     }
 
@@ -126,7 +127,7 @@ mod tests {
         store.save(&["a".to_string(), "b".to_string()]).unwrap();
         drop(store);
 
-        let reopened = RedbRecentsStore::new(path).unwrap();
+        let reopened = RedbDatabase::open(path).unwrap().recents();
 
         assert_eq!(reopened.load().unwrap(), vec!["a", "b"]);
     }
