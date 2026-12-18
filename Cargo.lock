@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "core"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -945,7 +945,7 @@ checksum = "d98f6fed1fde3f8c21bc40a1abb88dd75e67924f9cffc3ef95607bad8017f8e2"
 
 [[package]]
 name = "iptv-adapter-api"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -960,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "iptv-adapter-cache"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "core",
@@ -972,7 +972,7 @@ dependencies = [
 
 [[package]]
 name = "iptv-adapter-persistence"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "core",
@@ -984,7 +984,7 @@ dependencies = [
 
 [[package]]
 name = "iptv-adapter-player"
-version = "0.6.1"
+version = "0.7.0"
 
 [[package]]
 name = "itoa"

@@ -1,15 +1,15 @@
 use crate::domain::Stream;
 use crate::ports::{PlaybackListener, PlayerController};
-use crate::services::StreamResolver;
+use crate::services::{RecentsService, StreamResolver};
 use anyhow::Result as Res;
 use log::{info, warn};
 use parking_lot::RwLock;
 use std::sync::Arc;
 
 /**
-* This trait provides the basic functionality that is available
-* to control the playing of a provided stream.
-*/
+ * This trait provides the basic functionality that is available
+ * to control the playing of a provided stream.
+ */
 pub trait PlaybackController: Send + Sync {
     fn play(&self, channel_id: &str);
 
@@ -21,8 +21,8 @@ pub trait PlaybackController: Send + Sync {
 }
 
 /**
-* This represents the current state of the video stream.
-*/
+ * This represents the current state of the video stream.
+ */
 #[derive(Debug, Default, Clone, PartialEq)]
 pub enum PlaybackState {
     #[default]
@@ -48,29 +48,44 @@ pub enum PlaybackState {
 }
 
 /**
-* This is a concreate implementation for the PlaybackController.
-* It implements the common logic that all players will implement
-* for managing and streaming a channel. It also contains the fallback
-* resolution logic when
-*/
-#[derive(Debug)]
+ * This is a concreate implementation for the PlaybackController.
+ * It implements the common logic that all players will implement
+ * for managing and streaming a channel. It also contains the fallback
+ * resolution logic when
+ */
 pub struct IpTvPlaybackController {
     pub stream_resolver: Arc<dyn StreamResolver>,
     pub player: Arc<dyn PlayerController>,
+    pub recents_service: Arc<dyn RecentsService>,
     candidates: RwLock<Vec<String>>,
     attempted_streams: RwLock<Vec<String>>,
     current_state: RwLock<PlaybackState>,
     last_error: RwLock<Option<String>>,
 }
 
+impl std::fmt::Debug for IpTvPlaybackController {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IpTvPlaybackController")
+            .field("stream_resolver", &self.stream_resolver)
+            .field("player", &self.player)
+            .field("candidates", &self.candidates)
+            .field("attempted_streams", &self.attempted_streams)
+            .field("current_state", &self.current_state)
+            .field("last_error", &self.last_error)
+            .finish()
+    }
+}
+
 impl IpTvPlaybackController {
     pub fn new(
         stream_resolver: Arc<dyn StreamResolver>,
         player: Arc<dyn PlayerController>,
+        recents_service: Arc<dyn RecentsService>,
     ) -> Self {
         Self {
             stream_resolver,
             player,
+            recents_service,
             candidates: RwLock::new(vec![]),
             attempted_streams: Default::default(),
             current_state: Default::default(),
@@ -193,21 +208,31 @@ impl PlaybackListener for IpTvPlaybackController {
                     .last()
                     .cloned()
                     .unwrap_or_default();
+
+                if let Err(error) = self.recents_service.record(&channel_id) {
+                    warn!("Failed to record recent channel {channel_id}: {error}");
+                }
+
                 *self.current_state.write() = PlaybackState::Playing {
                     channel_id,
                     stream_id,
                 };
                 Ok(())
             }
-            PlaybackState::Retrying { .. } => {
+            PlaybackState::Retrying { channel_id, .. } => {
                 // We succeeded after a retry — transition to Playing.
-                let channel_id = String::new();
+                let channel_id = channel_id;
                 let stream_id = self
                     .attempted_streams
                     .read()
                     .last()
                     .cloned()
                     .unwrap_or_default();
+
+                if let Err(error) = self.recents_service.record(&channel_id) {
+                    warn!("Failed to record recent channel {channel_id}: {error}");
+                }
+
                 *self.current_state.write() = PlaybackState::Playing {
                     channel_id,
                     stream_id,
@@ -295,6 +320,8 @@ impl PlaybackListener for IpTvPlaybackController {
 mod tests {
     use super::*;
     use crate::domain::Streams;
+    use crate::services::IptvRecentsService;
+    use crate::services::test_support::MockRecentsStore;
     use std::sync::Arc;
 
     mockall::mock! {
@@ -329,7 +356,10 @@ mod tests {
     // ── Helper ─────────────────────────────────────────────────────────
 
     fn make_controller(resolver: MockStreamRslv, player: MockPlayerCtrl) -> IpTvPlaybackController {
-        IpTvPlaybackController::new(Arc::new(resolver), Arc::new(player))
+        let recents = Arc::new(IptvRecentsService::new(Arc::new(
+            MockRecentsStore::default(),
+        )));
+        IpTvPlaybackController::new(Arc::new(resolver), Arc::new(player), recents)
     }
 
     fn make_streams(channel_id: &str, urls: Vec<&str>) -> Streams {
@@ -386,6 +416,51 @@ mod tests {
             }
         );
         assert_eq!(ctrl.attempted_streams.read().len(), 1);
+    }
+
+    #[test]
+    fn on_playback_started_records_channel_in_recents() {
+        let resolver = MockStreamRslv::new();
+        let player = MockPlayerCtrl::new();
+
+        let store = Arc::new(MockRecentsStore::default());
+        let recents = Arc::new(IptvRecentsService::new(store.clone()));
+        let ctrl = IpTvPlaybackController::new(Arc::new(resolver), Arc::new(player), recents);
+
+        *ctrl.current_state.write() = PlaybackState::Loading {
+            channel_id: "ch1".to_string(),
+            attempt: 1,
+        };
+        ctrl.attempted_streams
+            .write()
+            .push("https://example.com/stream".to_string());
+
+        ctrl.on_playback_started().unwrap();
+
+        assert_eq!(store.ids(), vec!["ch1"]);
+    }
+
+    #[test]
+    fn on_playback_started_after_retry_records_channel_in_recents() {
+        let resolver = MockStreamRslv::new();
+        let player = MockPlayerCtrl::new();
+
+        let store = Arc::new(MockRecentsStore::default());
+        let recents = Arc::new(IptvRecentsService::new(store.clone()));
+        let ctrl = IpTvPlaybackController::new(Arc::new(resolver), Arc::new(player), recents);
+
+        *ctrl.current_state.write() = PlaybackState::Retrying {
+            channel_id: "ch1".to_string(),
+            attempt: 2,
+            last_error: "connection timeout".to_string(),
+        };
+        ctrl.attempted_streams
+            .write()
+            .push("https://example.com/stream".to_string());
+
+        ctrl.on_playback_started().unwrap();
+
+        assert_eq!(store.ids(), vec!["ch1"]);
     }
 
     #[test]

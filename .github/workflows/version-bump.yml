@@ -2,7 +2,7 @@ name: Version bump
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled]
     branches: [master]
 
 concurrency:
@@ -15,7 +15,11 @@ permissions:
 jobs:
   bump-version:
     name: Bump version from release label
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: >
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (contains(github.event.pull_request.labels.*.name, 'release:patch') ||
+       contains(github.event.pull_request.labels.*.name, 'release:minor') ||
+       contains(github.event.pull_request.labels.*.name, 'release:major'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout PR branch
