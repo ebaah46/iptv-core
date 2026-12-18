@@ -1,4 +1,6 @@
-use crate::services::{CatalogService, FavoritesService, GuideService, PlaybackController};
+use crate::services::{
+    CatalogService, FavoritesService, GuideService, PlaybackController, RecentsService,
+};
 use std::sync::Arc;
 
 /**
@@ -14,6 +16,8 @@ pub trait CoreFacade {
 
     fn get_favorites_service(&self) -> Arc<dyn FavoritesService>;
 
+    fn get_recents_service(&self) -> Arc<dyn RecentsService>;
+
     fn get_playback_controller(&self) -> Arc<dyn PlaybackController>;
 }
 
@@ -21,6 +25,7 @@ pub struct IptvFacade {
     pub catalog_service: Arc<dyn CatalogService>,
     pub guide_service: Arc<dyn GuideService>,
     pub favorites_service: Arc<dyn FavoritesService>,
+    pub recents_service: Arc<dyn RecentsService>,
     pub playback_controller: Arc<dyn PlaybackController>,
 }
 
@@ -29,12 +34,14 @@ impl IptvFacade {
         catalog: Arc<dyn CatalogService>,
         guide: Arc<dyn GuideService>,
         favorites: Arc<dyn FavoritesService>,
+        recents: Arc<dyn RecentsService>,
         player: Arc<dyn PlaybackController>,
     ) -> Self {
         Self {
             catalog_service: catalog,
             guide_service: guide,
             favorites_service: favorites,
+            recents_service: recents,
             playback_controller: player,
         }
     }
@@ -51,6 +58,10 @@ impl CoreFacade for IptvFacade {
 
     fn get_favorites_service(&self) -> Arc<dyn FavoritesService> {
         self.favorites_service.clone()
+    }
+
+    fn get_recents_service(&self) -> Arc<dyn RecentsService> {
+        self.recents_service.clone()
     }
 
     fn get_playback_controller(&self) -> Arc<dyn PlaybackController> {

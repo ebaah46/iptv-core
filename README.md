@@ -26,7 +26,7 @@ core/                          domain models, services, port traits (the hexagon
 adapters/
   iptv-adapter-rest/           implements ChannelDataSource — talks to the iptv-org API
   iptv-adapter-cache/          implements CacheStore — persists the catalog snapshot
-  iptv-adapter-persistence/    implements FavoritesStore — persists favorite channel ids
+  iptv-adapter-persistence/    implements FavoritesStore and RecentsStore — persists favorites and recents
 tests/                         integration tests against mocked ports
 ```
 
@@ -52,14 +52,17 @@ same adapter used to build the catalog repository; it implements both
 use core::facade::IptvFacade;
 use core::services::{
     CatalogService, IptvCatalogService, IptvFavoritesService, IptvGuideService,
-    IpTvPlaybackController,
+    IptvRecentsService, IpTvPlaybackController,
 };
+
+let recents = std::sync::Arc::new(IptvRecentsService::new(recents_persistence));
 
 let facade = IptvFacade::new(
     IptvCatalogService::new(repository.clone()),
     IptvGuideService::new(repository.clone(), data_source.clone()),
     IptvFavoritesService::new(persistence, repository.clone()),
-    IpTvPlaybackController::new(player, resolver),
+    recents.clone(),
+    IpTvPlaybackController::new(resolver, player, recents),
 );
 
 let channels = facade.get_catalog_service().search("news");
@@ -121,6 +124,21 @@ let channels = favorites.get_favorites();
 `get_favorite_ids()` returns the ids even before the catalog is loaded, while
 `get_favorites()` resolves them to `Channel`s and skips ids that are no longer
 in the catalog. Favorites are ordered most-recent-first.
+
+### Recents
+
+Recently played channels are stored as channel ids through a `RecentsStore`.
+The playback controller records a channel whenever playback is started, and
+`get_recent_ids()` returns the ids most-recent-first (capped at
+`MAX_RECENTS`, 50). Recording an existing channel moves it to the front.
+
+```rust
+use core::RecentsService;
+
+let recents = facade.get_recents_service();
+let recent_ids = recents.get_recent_ids();
+recents.clear()?;
+```
 
 ### Program guide (EPG)
 

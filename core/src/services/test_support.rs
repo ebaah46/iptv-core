@@ -1,7 +1,7 @@
 use crate::domain::{
     Categories, Channel, Channels, Countries, Feeds, Guides, Languages, Logos, Stream, Streams,
 };
-use crate::ports::FavoritesStore;
+use crate::ports::{FavoritesStore, RecentsStore};
 use crate::services::CatalogRepository;
 use anyhow::{Result as Res, anyhow};
 use parking_lot::Mutex;
@@ -222,6 +222,63 @@ impl MockFavoritesStore {
 }
 
 impl FavoritesStore for MockFavoritesStore {
+    fn load(&self) -> Res<Vec<String>> {
+        if self.fail_load {
+            return Err(anyhow!("load failed"));
+        }
+        Ok(self.ids.lock().clone())
+    }
+
+    fn save(&self, channel_ids: &[String]) -> Res<()> {
+        self.save_calls.fetch_add(1, Ordering::SeqCst);
+        if self.fail_save {
+            return Err(anyhow!("save failed"));
+        }
+        *self.ids.lock() = channel_ids.to_vec();
+        Ok(())
+    }
+}
+
+/// A shared in-memory test double for `RecentsStore`.
+///
+/// Mirrors `MockFavoritesStore`: it records the persisted ids and save calls so
+/// tests can verify write-through behaviour, and can fail load or save.
+#[derive(Debug, Default)]
+pub(crate) struct MockRecentsStore {
+    ids: Mutex<Vec<String>>,
+    fail_load: bool,
+    fail_save: bool,
+    save_calls: AtomicUsize,
+}
+
+impl MockRecentsStore {
+    pub(crate) fn with_ids(ids: &[&str]) -> Self {
+        Self {
+            ids: Mutex::new(ids.iter().map(|id| id.to_string()).collect()),
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn failing_load(mut self) -> Self {
+        self.fail_load = true;
+        self
+    }
+
+    pub(crate) fn failing_save(mut self) -> Self {
+        self.fail_save = true;
+        self
+    }
+
+    pub(crate) fn save_calls(&self) -> usize {
+        self.save_calls.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn ids(&self) -> Vec<String> {
+        self.ids.lock().clone()
+    }
+}
+
+impl RecentsStore for MockRecentsStore {
     fn load(&self) -> Res<Vec<String>> {
         if self.fail_load {
             return Err(anyhow!("load failed"));
