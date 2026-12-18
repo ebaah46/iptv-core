@@ -63,6 +63,19 @@ pub struct IpTvPlaybackController {
     last_error: RwLock<Option<String>>,
 }
 
+impl std::fmt::Debug for IpTvPlaybackController {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("IpTvPlaybackController")
+            .field("stream_resolver", &self.stream_resolver)
+            .field("player", &self.player)
+            .field("candidates", &self.candidates)
+            .field("attempted_streams", &self.attempted_streams)
+            .field("current_state", &self.current_state)
+            .field("last_error", &self.last_error)
+            .finish()
+    }
+}
+
 impl IpTvPlaybackController {
     pub fn new(
         stream_resolver: Arc<dyn StreamResolver>,
